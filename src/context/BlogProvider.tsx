@@ -2,11 +2,14 @@
 
 import {
   fetchBlogPosts,
+  fetchBlogPostBySlug,
   fetchBlogAuthors,
   fetchConfirmedAgencies,
   fetchBlogNotifications,
   createBlogPost,
+  createBlogAuthor,
   createBlogMedia,
+  deleteBlogPost as deleteBlogPostFromSupabase,
   type BlogPostWithRelations,
   type BlogAuthorRow,
   type ConfirmedAgencyRow,
@@ -51,7 +54,12 @@ interface BlogContextValue {
   hydrated: boolean;
   loading: boolean;
   getPostBySlug: (slug: string) => BlogPost | undefined;
+  loadPostBySlug: (slug: string) => Promise<BlogPost | null>;
   createPost: (input: BlogCreateInput) => Promise<string>;
+  deletePost: (slug: string) => Promise<void>;
+  createAuthor: (
+    author: Omit<BlogAuthor, "id">,
+  ) => Promise<BlogAuthor & { id: string }>;
 }
 
 const BlogContext = createContext<BlogContextValue | null>(null);
@@ -65,17 +73,18 @@ const toSlug = (value: string) =>
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
 
+function normalizeSlug(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 const estimateReadMinutes = (blocks: string[]) => {
   const words = blocks.join(" ").trim().split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.ceil(words / 220));
 };
-
-const toPersianDate = (date = new Date()) =>
-  new Intl.DateTimeFormat("fa-IR", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
 
 function convertSupabasePostToFrontend(item: BlogPostWithRelations): BlogPost {
   return {
@@ -208,8 +217,29 @@ export function BlogProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getPostBySlug = useCallback(
-    (slug: string) => posts.find((post) => post.slug === slug),
+    (slug: string) =>
+      posts.find((post) => post.slug === normalizeSlug(slug)),
     [posts],
+  );
+
+  const loadPostBySlug = useCallback(
+    async (slug: string) => {
+      const postSlug = normalizeSlug(slug);
+      const existingPost = getPostBySlug(postSlug);
+      if (existingPost) return existingPost;
+
+      const row = await fetchBlogPostBySlug(postSlug);
+      if (!row) return null;
+
+      const post = convertSupabasePostToFrontend(row);
+      setPosts((currentPosts) =>
+        currentPosts.some((currentPost) => currentPost.slug === postSlug)
+          ? currentPosts
+          : [post, ...currentPosts],
+      );
+      return post;
+    },
+    [getPostBySlug],
   );
 
   const createPost = useCallback(async (input: BlogCreateInput) => {
@@ -257,7 +287,7 @@ export function BlogProvider({ children }: { children: ReactNode }) {
       excerpt: createdPost.excerpt,
       content: createdPost.content,
       tags: createdPost.tags,
-      publishedAt: toPersianDate(),
+      publishedAt: createdPost.published_at,
       readTime: createdPost.read_time,
       featured: createdPost.featured,
       media: input.media,
@@ -273,7 +303,36 @@ export function BlogProvider({ children }: { children: ReactNode }) {
     };
 
     setPosts((prev) => [newPost, ...prev]);
-    return nextSlug;
+    return createdPost.slug;
+  }, []);
+
+  const createAuthor = useCallback(
+    async (input: Omit<BlogAuthor, "id">) => {
+      const createdAuthor = await createBlogAuthor({
+        ...input,
+        avatar: input.avatar || null,
+      });
+
+      if (!createdAuthor) {
+        throw new Error("Failed to create blog author");
+      }
+
+      const author = {
+        ...convertSupabaseAuthorToFrontend(createdAuthor),
+        id: createdAuthor.id,
+      };
+      setAuthors((currentAuthors) => [...currentAuthors, author]);
+      return author;
+    },
+    [],
+  );
+
+  const deletePost = useCallback(async (slug: string) => {
+    const postSlug = normalizeSlug(slug);
+    await deleteBlogPostFromSupabase(postSlug);
+    setPosts((currentPosts) =>
+      currentPosts.filter((post) => post.slug !== postSlug),
+    );
   }, []);
 
   const value = useMemo<BlogContextValue>(
@@ -285,7 +344,10 @@ export function BlogProvider({ children }: { children: ReactNode }) {
       hydrated,
       loading,
       getPostBySlug,
+      loadPostBySlug,
       createPost,
+      createAuthor,
+      deletePost,
     }),
     [
       posts,
@@ -295,7 +357,10 @@ export function BlogProvider({ children }: { children: ReactNode }) {
       hydrated,
       loading,
       getPostBySlug,
+      loadPostBySlug,
       createPost,
+      createAuthor,
+      deletePost,
     ],
   );
 

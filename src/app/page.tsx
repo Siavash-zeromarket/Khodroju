@@ -25,6 +25,7 @@ import HomeCTA from "@/components/home/cta/CTA";
 import Reveal from "@/components/shared/Reveal";
 import CampaignLandingHero from "@/components/car-registration/CampaignLandingHero";
 import { CampaignWidget } from "@/components/car-registration/CampaignWidget";
+import BlogShowcase from "@/components/home/blog/BlogShowcase";
 
 function createSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -195,6 +196,8 @@ export default async function Home() {
         </Suspense>
 
         <HowItWorks />
+
+        <BlogShowcase />
 
         <Suspense fallback={<div className="h-48 animate-pulse bg-muted" />}>
           <Reveal>

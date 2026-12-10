@@ -4,6 +4,7 @@ import { getRelatedBlogPosts } from "@/context/blog";
 import { useBlog } from "@/context/BlogProvider";
 import { toFa } from "@/context/carLabels";
 import { useSession } from "@/context/SessionProvider";
+import { formatPersianDateTime } from "@/lib/utils";
 import type { BlogPost } from "@/types/blog";
 import {
   Bell,
@@ -17,12 +18,14 @@ import {
   X,
   Check,
   Loader2,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { BlogMediaPreview } from "./BlogMedia";
 import BlogPostCard from "./BlogPostCard";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteModal } from "@/components/shared/ConfirmDeleteModal";
 import { Input } from "@/components/ui/input";
 import {
   Field,
@@ -526,17 +529,53 @@ export function BlogFeedView() {
 }
 
 export function BlogRelatedView({ currentPost }: { currentPost: BlogPost }) {
-  const { posts } = useBlog();
+  const { posts, deletePost } = useBlog();
+  const { role } = useSession();
+  const router = useRouter();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const relatedPosts = getRelatedBlogPosts(
     currentPost.slug,
     currentPost.tags,
     posts,
   );
 
+  const handleDeletePost = async () => {
+    setDeleting(true);
+    try {
+      await deletePost(currentPost.slug);
+      toast.success("نوشته با موفقیت حذف شد");
+      router.replace("/blog");
+    } catch (error) {
+      console.error("Failed to delete blog post:", error);
+      toast.error(
+        error instanceof Error
+          ? `حذف نوشته انجام نشد: ${error.message}`
+          : "حذف نوشته انجام نشد. دوباره تلاش کنید.",
+      );
+    } finally {
+      setDeleting(false);
+      setConfirmDeleteOpen(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <article className="card-elevated p-5 space-y-4">
-        <div className="section-label">مقاله</div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="section-label">مقاله</div>
+          {(role === "admin" || role === "owner") && (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteOpen(true)}
+              disabled={deleting}
+              className="inline-flex items-center gap-2 rounded-lg border border-danger/25 px-3 py-2 text-sm font-700 text-danger transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger disabled:opacity-60"
+            >
+              <Trash2 size={15} />
+              حذف نوشته
+            </button>
+          )}
+        </div>
         <h1 className="text-2xl sm:text-3xl font-800 text-foreground leading-10">
           {currentPost.title}
         </h1>
@@ -546,7 +585,7 @@ export function BlogRelatedView({ currentPost }: { currentPost: BlogPost }) {
           <span>•</span>
           <span>{currentPost.author.role}</span>
           <span>•</span>
-          <span>{currentPost.publishedAt}</span>
+          <span>{formatPersianDateTime(currentPost.publishedAt)}</span>
           <span>•</span>
           <span>{toFa(currentPost.readTime)} دقیقه مطالعه</span>
         </div>
@@ -588,6 +627,19 @@ export function BlogRelatedView({ currentPost }: { currentPost: BlogPost }) {
           <BlogPostCard key={post.slug} post={post} />
         ))}
       </div>
+
+      {confirmDeleteOpen && (
+        <ConfirmDeleteModal
+          isOpen
+          onClose={() => {
+            if (!deleting) setConfirmDeleteOpen(false);
+          }}
+          onConfirm={() => void handleDeletePost()}
+          loading={deleting}
+          title="حذف نوشته"
+          message={`از حذف «${currentPost.title}» مطمئن هستید؟ نوشته و رسانه‌های پیوست‌شده حذف می‌شوند و این کار قابل بازگشت نیست.`}
+        />
+      )}
     </div>
   );
 }

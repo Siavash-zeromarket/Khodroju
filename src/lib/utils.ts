@@ -38,6 +38,7 @@ export function formatPersianDateTime(iso: string): string {
     dateStyle: "medium",
     timeStyle: "short",
     hour12: false,
+    timeZone: "Asia/Tehran",
   }).format(date);
 }
 
