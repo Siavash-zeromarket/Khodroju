@@ -23,6 +23,6 @@ export const navLinks: NavEntry[] = [
   },
   { label: "نحوه کارکرد", href: "/#how-it-works" },
   { label: "فروشندگان", href: "/sellers" },
-  // { label: "بلاگ", href: "/blog" },
+  { label: "بلاگ", href: "/blog" },
   { label: "تماس با ما", href: "/contact" },
 ];

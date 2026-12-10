@@ -73,7 +73,7 @@ export interface BlogPostWithRelationsRaw {
   comments_count: number;
   reposts_count: number;
   likes_count: number;
-  author: BlogAuthorRow[];
+  author: BlogAuthorRow | BlogAuthorRow[] | null;
   media: BlogMediaRow[];
 }
 
@@ -124,10 +124,19 @@ export async function fetchBlogPosts(): Promise<BlogPostWithRelations[]> {
   if (error) throw new Error(`Failed to fetch blog posts: ${error.message}`);
 
   const rawPosts = (posts ?? []) as BlogPostWithRelationsRaw[];
-  return rawPosts.map((post) => ({
-    ...post,
-    author: post.author[0],
-  }));
+  return rawPosts.map(normalizeBlogPost);
+}
+
+function normalizeBlogPost(
+  post: BlogPostWithRelationsRaw,
+): BlogPostWithRelations {
+  const author = Array.isArray(post.author) ? post.author[0] : post.author;
+
+  if (!author) {
+    throw new Error(`Blog post "${post.slug}" has no associated author`);
+  }
+
+  return { ...post, author };
 }
 
 export async function fetchBlogPostBySlug(
@@ -155,10 +164,7 @@ export async function fetchBlogPostBySlug(
   if (!data) return null;
 
   const raw = data as BlogPostWithRelationsRaw;
-  return {
-    ...raw,
-    author: raw.author[0],
-  };
+  return normalizeBlogPost(raw);
 }
 
 export async function fetchBlogAuthors(): Promise<BlogAuthorRow[]> {
@@ -224,6 +230,16 @@ export async function createBlogPost(
 
   if (error) throw error;
   return data as BlogPostRow;
+}
+
+export async function deleteBlogPost(slug: string): Promise<void> {
+  const { error } = await supabase.rpc("delete_blog_post", {
+    post_slug: slug,
+  });
+
+  if (error) {
+    throw new Error(`Failed to delete blog post: ${error.message}`);
+  }
 }
 
 export async function createBlogMedia(

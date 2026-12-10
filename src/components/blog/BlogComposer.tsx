@@ -18,11 +18,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Image, Plus, Video, X, UserPlus, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import { createBlogAuthor } from "@/lib/supabase/blog";
 
 const composerSchema = z.object({
   title: requiredText("عنوان نوشته الزامی است"),
@@ -39,7 +38,7 @@ type ComposerValues = z.infer<typeof composerSchema>;
 export default function BlogComposer() {
   const router = useRouter();
   const { role } = useSession();
-  const { createPost, authors } = useBlog();
+  const { createAuthor, createPost, authors } = useBlog();
   const [mediaKind, setMediaKind] = useState<"image" | "video">("image");
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaCaption, setMediaCaption] = useState("");
@@ -48,13 +47,20 @@ export default function BlogComposer() {
   >([]);
   const [showNewAuthor, setShowNewAuthor] = useState(false);
   const [creatingAuthor, setCreatingAuthor] = useState(false);
+  const [authorDraft, setAuthorDraft] = useState({
+    name: "",
+    handle: "",
+    role: "",
+    avatar: "",
+  });
 
   const canCreate = role === "owner" || role === "admin";
 
   const {
     register,
     handleSubmit,
-    watch,
+    control,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<ComposerValues>({
     resolver: zodResolver(composerSchema),
@@ -67,8 +73,14 @@ export default function BlogComposer() {
     },
   });
 
-  const selectedAuthorId = watch("authorId");
+  const selectedAuthorId = useWatch({ control, name: "authorId" });
   const selectedAuthor = authors.find((a) => a.id === selectedAuthorId);
+
+  useEffect(() => {
+    if (!selectedAuthorId && authors[0]?.id) {
+      setValue("authorId", authors[0].id, { shouldValidate: true });
+    }
+  }, [authors, selectedAuthorId, setValue]);
 
   const addMedia = () => {
     const url = mediaUrl.trim();
@@ -86,15 +98,9 @@ export default function BlogComposer() {
     setMediaCaption("");
   };
 
-  const handleCreateAuthor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!showNewAuthor) return;
-
-    const formData = new FormData(e.currentTarget as HTMLFormElement);
-    const name = formData.get("name") as string;
-    const handle = formData.get("handle") as string;
-    const authorRole = formData.get("role") as string;
-    const avatar = formData.get("avatar") as string;
+  const handleCreateAuthor = async () => {
+    const name = authorDraft.name.trim();
+    const handle = authorDraft.handle.trim();
 
     if (!name || !handle) {
       toast.error("نام و هندل نویسنده الزامی است");
@@ -103,22 +109,28 @@ export default function BlogComposer() {
 
     setCreatingAuthor(true);
     try {
-      const newAuthor = await createBlogAuthor({
+      const newAuthor = await createAuthor({
         name,
         handle: handle.startsWith("@") ? handle : `@${handle}`,
-        role: authorRole || "نویسنده",
-        avatar: avatar || name.charAt(0).toUpperCase(),
+        role: authorDraft.role.trim() || "نویسنده",
+        avatar: authorDraft.avatar.trim() || name.charAt(0).toUpperCase(),
         verified: true,
       });
 
-      if (newAuthor) {
-        toast.success("نویسنده جدید با موفقیت ایجاد شد");
-        setShowNewAuthor(false);
-        (e.target as HTMLFormElement).reset();
-      }
+      setValue("authorId", newAuthor.id, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setAuthorDraft({ name: "", handle: "", role: "", avatar: "" });
+      setShowNewAuthor(false);
+      toast.success("نویسنده جدید با موفقیت ایجاد شد");
     } catch (error) {
       console.error("Failed to create author:", error);
-      toast.error("خطا در ایجاد نویسنده");
+      toast.error(
+        error instanceof Error
+          ? `خطا در ایجاد نویسنده: ${error.message}`
+          : "خطا در ایجاد نویسنده",
+      );
     } finally {
       setCreatingAuthor(false);
     }
@@ -146,26 +158,35 @@ export default function BlogComposer() {
       return;
     }
 
-    const slug = await createPost({
-      title: values.title,
-      excerpt: values.excerpt,
-      content: blocks,
-      tags,
-      media,
-      author: {
-        id: author.id,
-        name: author.name,
-        handle: author.handle,
-        role: author.role,
-        avatar: author.avatar,
-        verified: author.verified,
-      },
-      sourceName: values.sourceName || undefined,
-      sourceUrl: values.sourceUrl || undefined,
-    });
+    try {
+      const slug = await createPost({
+        title: values.title,
+        excerpt: values.excerpt,
+        content: blocks,
+        tags,
+        media,
+        author: {
+          id: author.id,
+          name: author.name,
+          handle: author.handle,
+          role: author.role,
+          avatar: author.avatar,
+          verified: author.verified,
+        },
+        sourceName: values.sourceName || undefined,
+        sourceUrl: values.sourceUrl || undefined,
+      });
 
-    toast.success("پست جدید با موفقیت منتشر شد");
-    router.push(`/blog/${slug}`);
+      toast.success("پست جدید با موفقیت منتشر شد");
+      router.push(`/blog/${slug}`);
+    } catch (error) {
+      console.error("Failed to publish blog post:", error);
+      toast.error(
+        error instanceof Error
+          ? `انتشار پست انجام نشد: ${error.message}`
+          : "انتشار پست انجام نشد. دوباره تلاش کنید.",
+      );
+    }
   });
 
   if (!canCreate) {
@@ -274,7 +295,15 @@ export default function BlogComposer() {
 
           <Field data-invalid={!!errors.authorId}>
             <FieldLabel htmlFor="blog-author">نویسنده</FieldLabel>
-            <Select onValueChange={(value) => register("authorId").onChange({ target: { value } } as any)} defaultValue={authors[0]?.id ?? ""}>
+            <Select
+              value={selectedAuthorId}
+              onValueChange={(value) =>
+                setValue("authorId", value, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            >
               <SelectTrigger id="blog-author" aria-invalid={!!errors.authorId}>
                 <SelectValue placeholder="نویسنده را انتخاب کنید" />
               </SelectTrigger>
@@ -308,19 +337,44 @@ export default function BlogComposer() {
                 </button>
 
                 {showNewAuthor && (
-                  <form onSubmit={handleCreateAuthor} className="mt-3 space-y-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <div
+                    role="group"
+                    aria-label="افزودن نویسنده جدید"
+                    className="mt-3 space-y-3 rounded-xl border border-border bg-muted/20 p-3"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        event.target instanceof HTMLInputElement
+                      ) {
+                        event.preventDefault();
+                        void handleCreateAuthor();
+                      }
+                    }}
+                  >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <Input
                         name="name"
                         placeholder="نام نویسنده"
-                        required
                         disabled={creatingAuthor}
+                        value={authorDraft.name}
+                        onChange={(event) =>
+                          setAuthorDraft((current) => ({
+                            ...current,
+                            name: event.target.value,
+                          }))
+                        }
                       />
                       <Input
                         name="handle"
                         placeholder="هندل (مثال: @username)"
-                        required
                         disabled={creatingAuthor}
+                        value={authorDraft.handle}
+                        onChange={(event) =>
+                          setAuthorDraft((current) => ({
+                            ...current,
+                            handle: event.target.value,
+                          }))
+                        }
                       />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -328,19 +382,37 @@ export default function BlogComposer() {
                         name="role"
                         placeholder="نقش (مثال: تحلیل‌گر بازار)"
                         disabled={creatingAuthor}
+                        value={authorDraft.role}
+                        onChange={(event) =>
+                          setAuthorDraft((current) => ({
+                            ...current,
+                            role: event.target.value,
+                          }))
+                        }
                       />
                       <Input
                         name="avatar"
                         placeholder="آواتار (مثال: MR)"
                         maxLength={2}
                         disabled={creatingAuthor}
+                        value={authorDraft.avatar}
+                        onChange={(event) =>
+                          setAuthorDraft((current) => ({
+                            ...current,
+                            avatar: event.target.value,
+                          }))
+                        }
                       />
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <Button type="button" variant="secondary" onClick={() => setShowNewAuthor(false)} disabled={creatingAuthor}>
                         انصراف
                       </Button>
-                      <Button type="submit" disabled={creatingAuthor}>
+                      <Button
+                        type="button"
+                        onClick={handleCreateAuthor}
+                        disabled={creatingAuthor}
+                      >
                         {creatingAuthor ? (
                           <>
                             <Loader2 size={14} className="animate-spin mr-2" />
@@ -354,7 +426,7 @@ export default function BlogComposer() {
                         )}
                       </Button>
                     </div>
-                  </form>
+                  </div>
                 )}
               </div>
             )}

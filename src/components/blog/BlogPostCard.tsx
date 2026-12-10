@@ -1,4 +1,5 @@
 import { toFa } from "@/context/carLabels";
+import { formatPersianDateTime } from "@/lib/utils";
 import type { BlogPost } from "@/types/blog";
 import {
   ArrowLeft,
@@ -67,7 +68,7 @@ export default function BlogPostCard({ post, featured = false }: Props) {
                   <span>•</span>
                   <span>{post.author.role}</span>
                   <span>•</span>
-                  <span>{post.publishedAt}</span>
+                  <span>{formatPersianDateTime(post.publishedAt)}</span>
                   <span>•</span>
                   <span>{toFa(post.readTime)} دقیقه</span>
                 </div>
